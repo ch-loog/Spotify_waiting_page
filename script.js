@@ -1,115 +1,129 @@
-class SoundEngine {
+class AudioManager {
     constructor() {
         this.ctx = null;
+        this.isPadStarted = false;
     }
 
-    // 初始化音訊，解鎖瀏覽器限制
     init() {
         if (!this.ctx) {
             this.ctx = new (window.AudioContext || window.webkitAudioContext)();
         }
     }
 
-    // 播放具備自然衰減的音調
-    playTone(freq, vol, duration, delay) {
+    // 1. 核心音效：背景環境墊音 (Ambient Pad)
+    // 模擬一種溫暖、持續的低頻呼吸聲
+    startAmbientPad() {
+        if (this.isPadStarted) return;
         this.init();
-        const now = this.ctx.currentTime + delay;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
 
-        osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        const mainOsc = this.ctx.createOscillator();
+        const mainGain = this.ctx.createGain();
+        const lfo = this.ctx.createOscillator(); // 低頻震盪器，讓音量忽大忽小
+        const lfoGain = this.ctx.createGain();
 
-        osc.type = 'sine'; // 正弦波最純淨空靈
-        osc.frequency.setValueAtTime(freq, now);
+        // 頻率設為 73.42Hz (D2)，這是一個非常沉穩的低音
+        mainOsc.type = 'sine';
+        mainOsc.frequency.setValueAtTime(73.42, this.ctx.currentTime);
 
-        gain.gain.setValueAtTime(0, now);
-        gain.gain.linearRampToValueAtTime(vol, now + 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        // LFO 設置：模擬呼吸感 (每 6 秒一個循環)
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(0.16, this.ctx.currentTime); 
+        lfoGain.gain.setValueAtTime(0.015, this.ctx.currentTime); // 起伏幅度
 
-        osc.start(now);
-        osc.stop(now + duration);
+        mainGain.gain.setValueAtTime(0, this.ctx.currentTime);
+        mainGain.gain.linearRampToValueAtTime(0.04, this.ctx.currentTime + 5); // 5秒內緩緩淡入
+
+        lfo.connect(lfoGain);
+        lfoGain.connect(mainGain.gain);
+        mainOsc.connect(mainGain);
+        mainGain.connect(this.ctx.destination);
+
+        mainOsc.start();
+        lfo.start();
+        this.isPadStarted = true;
     }
 
-    // 觸發多重回音效果
-    triggerEcho() {
-        const baseFreq = 300 + Math.random() * 200; // 柔和的中低音起頭
-        const echoes = 5; // 五層回音
+    // 2. 交互音效：空靈回音 (Echo)
+    playEcho() {
+        this.init();
+        const baseFreq = 220 + Math.random() * 110; // 隨機音高
+        const numEchoes = 5;
         
-        for (let i = 0; i < echoes; i++) {
-            const volume = 0.12 / (i + 1);
-            const delay = i * 0.18; // 每次回音延遲約 0.18 秒
-            const dur = 2.0 - (i * 0.2);
-            // 每次回音頻率微降，營造空間感
-            const freq = baseFreq * (1 - i * 0.01);
+        for (let i = 0; i < numEchoes; i++) {
+            const delay = i * 0.25;
+            const vol = 0.08 / (i + 1);
+            const freq = baseFreq * (1 - i * 0.02);
             
-            this.playTone(freq, volume, dur, delay);
+            this.createTone(freq, vol, 2.5, delay);
         }
     }
 
-    playSuccess() {
-        // 成功時播放溫暖的和弦回音
-        [392, 493, 587].forEach((f, i) => {
-            this.playTone(f, 0.1, 2.5, i * 0.1);
-        });
+    createTone(freq, vol, dur, delay) {
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        
+        g.gain.setValueAtTime(0, now);
+        g.gain.linearRampToValueAtTime(vol, now + 0.1);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
     }
 }
 
-const sound = new SoundEngine();
+const audio = new AudioManager();
 
+// 監聽點擊來啟動音效 (符合瀏覽器安全策略)
+document.addEventListener('mousedown', (e) => {
+    audio.startAmbientPad(); // 啟動背景音
+    
+    if (e.target.tagName !== 'BUTTON') {
+        audio.playEcho(); // 播放點擊回音
+        createRipple(e.clientX, e.clientY);
+    }
+});
+
+function createRipple(x, y) {
+    const ripple = document.createElement('div');
+    ripple.className = 'ripple';
+    ripple.style.left = x + 'px';
+    ripple.style.top = y + 'px';
+    document.body.appendChild(ripple);
+    setTimeout(() => ripple.remove(), 2500);
+}
+
+// 初始化視覺與滑鼠追蹤
 document.addEventListener('DOMContentLoaded', () => {
-    const visualizer = document.getElementById('visualizer');
+    const viz = document.getElementById('visualizer');
     const glow = document.querySelector('.bg-glow');
     
-    // 1. 生成音量跳動條
-    for (let i = 0; i < 35; i++) {
-        const bar = document.createElement('div');
-        bar.className = 'bar';
-        bar.style.animationDelay = `-${Math.random() * 2}s`;
-        bar.style.animationDuration = `${0.5 + Math.random() * 1}s`;
-        visualizer.appendChild(bar);
+    for (let i = 0; i < 30; i++) {
+        const b = document.createElement('div');
+        b.className = 'bar';
+        b.style.animationDelay = `-${Math.random() * 2}s`;
+        viz.appendChild(b);
     }
 
-    // 2. 背景微光緩動追蹤
-    let mX = 0, mY = 0, gX = 0, gY = 0;
-    document.addEventListener('mousemove', (e) => {
-        mX = e.clientX;
-        mY = e.clientY;
-    });
-
-    function smoothMove() {
-        gX += (mX - gX - 300) * 0.08;
-        gY += (mY - gY - 300) * 0.08;
-        glow.style.transform = `translate(${gX}px, ${gY}px)`;
-        requestAnimationFrame(smoothMove);
-    }
-    smoothMove();
-});
-
-// 3. 點擊交互：音效 + 漣漪
-document.addEventListener('click', (e) => {
-    // 只有點擊非按鈕區域才觸發回音（避免按鈕點擊太吵）
-    if (e.target.tagName !== 'BUTTON') {
-        const ripple = document.createElement('div');
-        ripple.className = 'ripple';
-        ripple.style.left = e.clientX + 'px';
-        ripple.style.top = e.clientY + 'px';
-        document.body.appendChild(ripple);
-        
-        sound.triggerEcho();
-        
-        setTimeout(() => ripple.remove(), 2000);
-    }
-});
-
-function retry() {
-    const btn = document.querySelector('.btn');
-    btn.innerText = '正在連結音樂資料庫...';
-    btn.style.opacity = '0.7';
+    let mx = 0, my = 0, gx = 0, gy = 0;
+    document.addEventListener('mousemove', (e) => { mx = e.clientX; my = e.clientY; });
     
-    sound.playSuccess();
+    function move() {
+        gx += (mx - gx - 300) * 0.07;
+        gy += (my - gy - 300) * 0.07;
+        glow.style.transform = `translate(${gx}px, ${gy}px)`;
+        requestAnimationFrame(move);
+    }
+    move();
+});
 
-    setTimeout(() => {
-        window.location.reload();
-    }, 1500);
+function handleRetry() {
+    const btn = document.querySelector('.btn');
+    btn.innerText = '正在連線...';
+    setTimeout(() => location.reload(), 1000);
 }
